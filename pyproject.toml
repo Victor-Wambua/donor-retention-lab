@@ -1,0 +1,47 @@
+[project]
+name = "donorlab"
+version = "0.1.0"
+description = "Donor retention analytics for nonprofits: cohorts, RFM, lapse-risk model and a one-file briefing report. Demo data is synthetic."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Victor Wambua" }]
+requires-python = ">=3.12"
+dependencies = [
+  "numpy>=2.0",
+  "pandas>=2.2",
+  "scikit-learn>=1.5",
+  "pyyaml>=6.0",
+]
+
+[project.scripts]
+donorlab = "donorlab.cli:main"
+
+[dependency-groups]
+dev = [
+  "pytest>=8.0",
+  "ruff>=0.6",
+  "nbclient>=0.10",
+  "nbformat>=5.10",
+  "ipykernel>=6.29",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/donorlab"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+# Long lines are HTML/prose strings; `ruff format` keeps the code itself at 100.
+ignore = ["E501"]
