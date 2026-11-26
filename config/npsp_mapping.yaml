@@ -1,0 +1,45 @@
+# Column mapping for a Salesforce NPSP export (Opportunities + Contacts as CSV).
+#
+# Left side  = the internal field donorlab uses.
+# Right side = the column header in YOUR export. Edit the right side to match your org.
+#
+# STATUS: tested only on synthetic data shaped like an NPSP export
+# (`donorlab generate --format npsp`). It has not been run against a real org's data.
+
+currency: KES
+
+# Opportunities count as gifts only when StageName is one of these.
+won_stages:
+  - Closed Won
+
+opportunities:
+  donor_id: npsp__Primary_Contact__c      # required: the Contact who gave
+  gift_date: CloseDate                    # required
+  amount: Amount                          # required, whole currency units
+  stage: StageName                        # required
+  gift_id: Id                             # optional: generated if omitted
+  recurring_id: npe03__Recurring_Donation__c   # optional: non-empty = recurring (monthly) gift
+  acknowledged_date: npsp__Acknowledgment_Date__c  # optional: powers the thank-you features
+  # channel: LeadSource                   # optional: use when the source lives on the Opportunity
+
+contacts:                                 # optional second file
+  donor_id: Id
+  name: Name
+  phone: MobilePhone
+  channel: LeadSource
+  donor_type: npe01__SYSTEM_AccountType__c
+
+# Salesforce LeadSource value -> donorlab acquisition channel.
+# Anything not listed here becomes "other" and is counted in the load report.
+channel_map:
+  Web: online_campaign
+  Event: events
+  Referral: referral
+  School Drive: school_drive
+  Partner: institutional
+
+donor_type_map:
+  Household Account: individual
+  One-to-One Individual: individual
+  Bucket Individual: individual
+  Organization: organisation
