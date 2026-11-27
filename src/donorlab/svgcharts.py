@@ -3,24 +3,94 @@
 Output is inline SVG that takes its colours from CSS custom properties, so the same chart
 follows light mode, dark mode and print without being re-rendered. Series colours come from the
 classes ``c1``..``c3`` (see ``report.CSS``). Every chart carries a title and description for
-screen readers.
+screen readers. Colour is never the only encoding: bars of the second and third series carry a
+hatch, line series differ by dash pattern, point series by marker shape.
 """
 
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Callable, Sequence
 from html import escape
 
 W = 640
 
 
+def _uid(title: str) -> str:
+    return "c-" + re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:40]
+
+
+# Fill patterns for bar series 2 and 3 (series 1 stays solid). Stroke colour comes from CSS.
+_HATCH = {
+    1: '<path class="hatch" d="M-1 7L7 -1M-1 1L1 -1M5 9L9 5" stroke-width="1.6"/>',
+    2: '<path class="hatch" d="M0 4H6" stroke-width="1.6"/>',
+}
+_DASH = ["", "1 6", "10 3 2 3"]  # non-dashed line series, in order: solid, dotted, dash-dot
+_DASHED = "7 4"
+
+
+def _pattern_defs(uid: str, n: int) -> str:
+    return (
+        "<defs>"
+        + "".join(
+            f'<pattern id="{uid}-p{i}" width="6" height="6" patternUnits="userSpaceOnUse">{_HATCH[i]}</pattern>'
+            for i in range(1, min(n, 3))
+        )
+        + "</defs>"
+    )
+
+
 def _svg(h: int, title: str, desc: str, body: str, width: int = W) -> str:
+    uid = _uid(title)
     return (
         f'<svg class="chart" viewBox="0 0 {width} {h}" role="img" '
-        f'aria-label="{escape(title)}" xmlns="http://www.w3.org/2000/svg">'
-        f"<title>{escape(title)}</title><desc>{escape(desc)}</desc>{body}</svg>"
+        f'aria-labelledby="{uid}-t" aria-describedby="{uid}-d" '
+        f'style="min-width:{round(width * 0.95)}px" xmlns="http://www.w3.org/2000/svg">'
+        f'<title id="{uid}-t">{escape(title)}</title><desc id="{uid}-d">{escape(desc)}</desc>{body}</svg>'
     )
+
+
+def _series_dash(names: Sequence[str], dashed: set[str] | None) -> dict[str, str]:
+    """Stroke pattern per line series: dashed ones share one pattern, the rest differ in order."""
+    out, k = {}, 0
+    for n in names:
+        if dashed and n in dashed:
+            out[n] = _DASHED
+        else:
+            out[n] = _DASH[min(k, len(_DASH) - 1)]
+            k += 1
+    return out
+
+
+def legend_html(
+    names: Sequence[str],
+    kind: str = "bar",
+    *,
+    dashed: set[str] | None = None,
+    points: set[str] | None = None,
+) -> str:
+    """An HTML legend (wraps on narrow screens). ``kind`` is bar, line or point."""
+    dash = _series_dash(names, dashed)
+    items = []
+    for i, n in enumerate(names):
+        if kind == "bar":
+            sw = f'<span class="sw c{i + 1} h{i + 1}" aria-hidden="true"></span>'
+        elif points and n in points:
+            shape = (
+                '<rect x="5" y="2" width="8" height="8"/>'
+                if i % 2
+                else '<circle cx="9" cy="6" r="4.5"/>'
+            )
+            sw = f'<svg class="sw-line c{i + 1}" viewBox="0 0 18 12" aria-hidden="true">{shape}</svg>'
+        else:
+            da = f' stroke-dasharray="{dash[n]}"' if dash[n] else ""
+            sw = (
+                f'<svg class="sw-line c{i + 1}s" viewBox="0 0 30 12" aria-hidden="true">'
+                f'<line x1="1" x2="29" y1="6" y2="6" stroke-width="2.5" stroke-linecap="round"{da}/></svg>'
+            )
+        items.append(f"<li>{sw}<span>{escape(n)}</span></li>")
+    return f'<ul class="legend" role="list">{"".join(items)}</ul>'
 
 
 def _nice_max(v: float) -> float:
@@ -56,15 +126,20 @@ def grouped_bars(
     fmt: Callable[[float], str] = lambda v: f"{v:.0%}",
     y_max: float | None = None,
     show_values: bool = True,
+    legend: bool = True,
 ) -> str:
-    h, left, right, top, bottom = 300, 48, 12, 28, 40
+    h, left, right, top, bottom = 300, 48, 12, (28 if legend else 16), 40
+    uid = _uid(title)
     ymax = y_max or _nice_max(max(v for s in series.values() for v in s if v is not None))
     plot_w, plot_h = W - left - right, h - top - bottom
 
     def y_of(v: float) -> float:
         return top + plot_h * (1 - v / ymax)
 
-    body = [_y_axis(left, W - right, y_of, [ymax * i / 4 for i in range(5)], fmt)]
+    body = [
+        _pattern_defs(uid, len(series)),
+        _y_axis(left, W - right, y_of, [ymax * i / 4 for i in range(5)], fmt),
+    ]
     n_s = len(series)
     group_w = plot_w / len(categories)
     bar_w = min(34, group_w * 0.8 / n_s)
@@ -80,6 +155,11 @@ def grouped_bars(
                 f'height="{top + plot_h - y_of(v):.1f}" rx="2"><title>{escape(name)} {escape(cat)}: '
                 f"{escape(fmt(v))}</title></rect>"
             )
+            if si in (1, 2):
+                body.append(
+                    f'<rect fill="url(#{uid}-p{si})" x="{x:.1f}" y="{y_of(v):.1f}" '
+                    f'width="{bar_w - 2:.1f}" height="{top + plot_h - y_of(v):.1f}" rx="2"/>'
+                )
             if show_values:
                 body.append(
                     f'<text class="vlabel" x="{x + (bar_w - 2) / 2:.1f}" y="{y_of(v) - 5:.1f}" '
@@ -89,11 +169,12 @@ def grouped_bars(
             f'<text class="tick" x="{left + group_w * (ci + 0.5):.1f}" y="{h - 14}" '
             f'text-anchor="middle">{escape(str(cat))}</text>'
         )
-    body.append(legend(list(series), W - right, 12))
+    if legend:
+        body.append(_legend_svg(list(series), W - right, 12))
     return _svg(h, title, desc, "".join(body))
 
 
-def legend(names: Sequence[str], x_right: float, y: float) -> str:
+def _legend_svg(names: Sequence[str], x_right: float, y: float) -> str:
     """Right-aligned legend swatches (class c1..)."""
     out = []
     x = x_right
@@ -115,29 +196,43 @@ def column_chart(
     desc: str,
     fmt: Callable[[float], str] = lambda v: f"{v:.0%}",
     highlight: set[int] | None = None,
-    h: int = 220,
+    h: int = 240,
+    width: int = W,
 ) -> str:
-    left, right, top, bottom = 48, 12, 16, 32
+    left, right, top, bottom = 48, 12, 26, 34
+    uid = _uid(title)
     ymax = _nice_max(max(values))
-    plot_w, plot_h = W - left - right, h - top - bottom
+    plot_w, plot_h = width - left - right, h - top - bottom
 
     def y_of(v: float) -> float:
         return top + plot_h * (1 - v / ymax)
 
-    body = [_y_axis(left, W - right, y_of, [ymax * i / 4 for i in range(5)], fmt)]
+    body = [
+        _pattern_defs(uid, 2),
+        _y_axis(left, width - right, y_of, [ymax * i / 4 for i in range(5)], fmt),
+    ]
     slot = plot_w / len(values)
     bw = slot * 0.66
     for i, (lab, v) in enumerate(zip(labels, values, strict=True)):
         x = left + slot * i + (slot - bw) / 2
-        cls = "c2" if highlight and i in highlight else "c1"
+        hot = bool(highlight and i in highlight)
+        cls = "c2" if hot else "c1"
         body.append(
             f'<rect class="{cls}" x="{x:.1f}" y="{y_of(v):.1f}" width="{bw:.1f}" '
             f'height="{top + plot_h - y_of(v):.1f}" rx="2"><title>{escape(lab)}: {escape(fmt(v))}</title></rect>'
         )
+        if hot:
+            body.append(
+                f'<rect fill="url(#{uid}-p1)" x="{x:.1f}" y="{y_of(v):.1f}" width="{bw:.1f}" '
+                f'height="{top + plot_h - y_of(v):.1f}" rx="2"/>'
+            )
         body.append(
-            f'<text class="tick" x="{x + bw / 2:.1f}" y="{h - 10}" text-anchor="middle">{escape(lab)}</text>'
+            f'<text class="vlabel" x="{x + bw / 2:.1f}" y="{y_of(v) - 5:.1f}" text-anchor="middle">{escape(fmt(v))}</text>'
         )
-    return _svg(h, title, desc, "".join(body))
+        body.append(
+            f'<text class="tick" x="{x + bw / 2:.1f}" y="{h - 12}" text-anchor="middle">{escape(lab)}</text>'
+        )
+    return _svg(h, title, desc, "".join(body), width=width)
 
 
 def heatmap(
@@ -199,9 +294,11 @@ def line_chart(
     points: set[str] | None = None,
     h: int = 350,
     x_ticks: int = 5,
+    legend: bool = True,
+    width: int = W,
 ) -> str:
-    left, right, top, bottom = 52, 26, 54, 48
-    plot_w, plot_h = W - left - right, h - top - bottom
+    left, right, top, bottom = 56, 26, (54 if legend else 36), 52
+    plot_w, plot_h = width - left - right, h - top - bottom
 
     def x_of(v: float) -> float:
         return left + plot_w * v / x_max
@@ -209,21 +306,22 @@ def line_chart(
     def y_of(v: float) -> float:
         return top + plot_h * (1 - v / y_max)
 
-    body = [_y_axis(left, W - right, y_of, [y_max * i / 4 for i in range(5)], y_fmt)]
+    body = [_y_axis(left, width - right, y_of, [y_max * i / 4 for i in range(5)], y_fmt)]
     for i in range(x_ticks + 1):
         xv = x_max * i / x_ticks
         body.append(
-            f'<text class="tick" x="{x_of(xv):.1f}" y="{h - 26}" text-anchor="middle">{escape(x_fmt(xv))}</text>'
+            f'<text class="tick" x="{x_of(xv):.1f}" y="{h - 30}" text-anchor="middle">{escape(x_fmt(xv))}</text>'
         )
     body.append(
         f'<text class="tick muted" x="{left + plot_w / 2}" y="{h - 6}" text-anchor="middle">{escape(x_label)}</text>'
     )
-    body.append(f'<text class="tick muted" x="{left}" y="40">{escape(y_label)}</text>')
+    body.append(f'<text class="tick muted" x="{left}" y="{top - 14}">{escape(y_label)}</text>')
     if diagonal:
         body.append(
             f'<line class="diag" x1="{x_of(0)}" y1="{y_of(0)}" x2="{x_of(x_max)}" y2="{y_of(y_max)}"/>'
             f'<text class="tick muted" x="{x_of(x_max) - 6}" y="{y_of(y_max * 0.07)}" text-anchor="end">{escape(diagonal)}</text>'
         )
+    dash = _series_dash(list(series), dashed)
     for si, (name, pts) in enumerate(series.items()):
         coords = []
         prev_y = None
@@ -232,17 +330,24 @@ def line_chart(
                 coords.append(f"{x_of(x):.1f},{y_of(prev_y):.1f}")
             coords.append(f"{x_of(x):.1f},{y_of(y):.1f}")
             prev_y = y
-        dash = " dashed" if dashed and name in dashed else ""
+        da = f' stroke-dasharray="{dash[name]}"' if dash[name] else ""
         body.append(
-            f'<polyline class="line c{si + 1}s{dash}" fill="none" points="{" ".join(coords)}"/>'
+            f'<polyline class="line c{si + 1}s" fill="none"{da} points="{" ".join(coords)}"/>'
         )
         if points and name in points:
             for x, y in pts:
-                body.append(
-                    f'<circle class="c{si + 1}" cx="{x_of(x):.1f}" cy="{y_of(y):.1f}" r="4"/>'
-                )
-    body.append(legend(list(series), W - right, 14))
-    return _svg(h, title, desc, "".join(body))
+                if si % 2:
+                    body.append(
+                        f'<rect class="c{si + 1}" x="{x_of(x) - 4:.1f}" y="{y_of(y) - 4:.1f}" '
+                        f'width="8" height="8"/>'
+                    )
+                else:
+                    body.append(
+                        f'<circle class="c{si + 1}" cx="{x_of(x):.1f}" cy="{y_of(y):.1f}" r="4.5"/>'
+                    )
+    if legend:
+        body.append(_legend_svg(list(series), width - right, 14))
+    return _svg(h, title, desc, "".join(body), width=width)
 
 
 def diverging_bars(
