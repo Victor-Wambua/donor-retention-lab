@@ -28,7 +28,7 @@ This repo answers one decision: **who do we contact this month, and why?**
 - **Retention analytics.** Retention per year (all, new, repeat), cohort retention triangle, LYBUNT and SYBUNT lists, RFM segments, average gift and 24-month value by channel, Kaplan-Meier survival for monthly donors (implemented here, no extra library), and revenue concentration.
 - **Lapse-risk model.** Time-based split, logistic regression against gradient boosting against a "longest quiet first" rule, calibration, ROC-AUC, PR-AUC, gains and value-capture curves, bootstrap confidence intervals, and a leakage guard that runs on every analysis.
 - **Call list.** `contact_list.csv`: ranked by expected value at risk, with the top three plain-language reasons per donor and a suggested action.
-- **Briefing report.** One self-contained HTML file (about 65 KB, inline SVG, system fonts, no scripts, no network). Dark-mode aware and print-friendly.
+- **Briefing report.** One self-contained HTML file (about 95 KB, inline SVG, system fonts, no scripts, no network). Dark-mode aware and print-friendly.
 
 ![Cohort retention triangle](docs/screenshots/cohort-heatmap.png)
 
@@ -115,14 +115,23 @@ Each donor is scored 1 to 5 on recency, frequency (distinct gift months) and mon
 | Occasional | R >= 3 and FM < 3 |
 | Hibernating | R <= 2 and FM < 3 |
 
+## Design notes
+
+The briefing is built to be read and printed, not to look like a dashboard.
+
+- Wide screens get a sticky section index on the left and figures wider than the prose. Prose stays near 70 characters a line. Two charts sit side by side from 1100 px.
+- Headline figures are a ruled list, number first. Tables have captions, row headers and a keyboard-focusable scroll frame with a sticky first column. The call list stacks into labelled rows on phones.
+- Every chart has an accessible name and description, a legend that does not rely on colour alone (hatching, dash patterns, marker shapes), and a collapsed table with the same numbers.
+- Text is at least 14 px and at least 4.5:1 contrast in light and dark. Print removes the index and avoids splitting charts and tables.
+
 ## Testing
 
 ```bash
-uv run pytest             # 49 tests, about 10 seconds, offline
+uv run pytest             # 50 tests, about 10 seconds, offline
 uv run ruff check . && uv run ruff format --check .
 ```
 
-49 tests pass. They cover: generator determinism (same seed, same bytes) and invariants (positive integer amounts, acknowledgements never before the gift or after the extract date, one monthly gift per month); retention, cohort and LYBUNT/SYBUNT results against hand-computed fixtures; RFM scoring and segment rules; Kaplan-Meier against a hand-computed example; concentration; the leakage guard (scrambling the future leaves features unchanged, a deliberately leaky feature builder is caught, overlapping train and evaluation windows are refused, late thank-yous are ignored); the NPSP mapper (round trip against internal data and its validation failures (missing column, bad date, bad or negative amount, gift with no contact, contact missing from the file)); and CLI smoke tests, including a check that the report makes no network references. CI also builds the report on every push.
+50 tests pass. They cover: generator determinism (same seed, same bytes) and invariants (positive integer amounts, acknowledgements never before the gift or after the extract date, one monthly gift per month); retention, cohort and LYBUNT/SYBUNT results against hand-computed fixtures; RFM scoring and segment rules; Kaplan-Meier against a hand-computed example; concentration; the leakage guard (scrambling the future leaves features unchanged, a deliberately leaky feature builder is caught, overlapping train and evaluation windows are refused, late thank-yous are ignored); the NPSP mapper (round trip against internal data and its validation failures (missing column, bad date, bad or negative amount, gift with no contact, contact missing from the file)); and CLI smoke tests, including a check that the report makes no network references. CI also builds the report on every push.
 
 ## Project layout
 
@@ -143,7 +152,7 @@ src/donorlab/
   report.py       the HTML briefing (report_css.py: styles)
   cli.py          donorlab generate | analyze | report
 config/npsp_mapping.yaml
-tests/            49 tests
+tests/            50 tests
 notebooks/        executed walkthrough
 docs/             CASE-STUDY.md, DATA-GENERATOR.md, screenshots
 ```

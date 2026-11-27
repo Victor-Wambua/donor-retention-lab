@@ -44,7 +44,7 @@ So the numbers I report (ROC-AUC 0.846 for logistic regression, 0.851 for gradie
 
 ## How it is kept correct and safe
 
-- **Tests.** 49 pytest tests, offline. Retention, cohort and LYBUNT figures are checked against small fixtures I computed by hand. The generator is tested for determinism and invariants. The mapper is tested against its own round trip and against bad input: a missing column, a bad date, a negative amount, a gift with no contact, a contact missing from the file.
+- **Tests.** 50 pytest tests, offline. Retention, cohort and LYBUNT figures are checked against small fixtures I computed by hand. The generator is tested for determinism and invariants. The mapper is tested against its own round trip and against bad input: a missing column, a bad date, a negative amount, a gift with no contact, a contact missing from the file.
 - **Failure modes.** The loader names the column and the first bad value. Unmapped lead sources are counted and reported, never dropped silently. Labels need a full 12 months of follow-up or the run stops, so "no gift yet" is not read as "lapsed".
 - **Privacy.** For non-synthetic data, the report leaves out names and phone numbers unless asked. Exports stay on controlled devices. The model uses giving behaviour and acquisition channel only.
 - **Ethics.** A score is a prompt for a person to look. People who are likely to leave may be in difficulty: a falling gift after a bereavement or job loss calls for a kind note, not a harder ask. Do not over-contact. Respect opt-outs and Kenya's Data Protection Act 2019. Review the reasons before anyone is called, and watch whether the list concentrates on a group for reasons unrelated to giving.
