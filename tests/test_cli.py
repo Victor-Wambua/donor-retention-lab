@@ -61,6 +61,19 @@ def test_report_is_self_contained_and_labelled_synthetic(run_dir):
         assert forbidden not in html.replace("http://www.w3.org/2000/svg", ""), forbidden
 
 
+def test_report_accessibility_basics(run_dir):
+    import re
+
+    html = (run_dir / "out" / "report.html").read_text()
+    assert '<html lang="en">' in html and 'href="#main"' in html and '<main id="main">' in html
+    assert len(re.findall(r"<h1[ >]", html)) == 1
+    tables = re.findall(r"<table.*?</table>", html, flags=re.S)
+    assert tables and all("<caption" in t and 'scope="col"' in t for t in tables)
+    svgs = re.findall(r"<svg class=\"chart\".*?>", html)
+    assert svgs and all("aria-labelledby=" in s and 'role="img"' in s for s in svgs)
+    assert 'class="tag"' not in html and "<textarea" not in html
+
+
 def test_generate_banner_on_stderr(tmp_path, capsys):
     main(["generate", "--out", str(tmp_path), "--donors", "200"])
     assert "SYNTHETIC DATA" in capsys.readouterr().err
